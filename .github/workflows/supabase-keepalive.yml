@@ -1,0 +1,25 @@
+# Utrzymuje darmowy projekt Supabase aktywnym (pauza po 7 dniach bez zapytań do bazy).
+# https://supabase.com/docs/guides/platform/free-project-pausing
+#
+# Woła funkcję public.keepalive() (zwraca 'ok', nie czyta żadnych danych).
+# Tabela postepy jest niedostępna dla roli anon (HTTP 401), dlatego nie odpytujemy jej bezpośrednio.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 6,18 * * *"   # 2x dziennie (UTC)
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Zapytanie do bazy (rpc/keepalive)
+        run: |
+          BODY=$(curl -sS -m 30 -w "\n%{http_code}" -X POST \
+            "https://xakddwasuguaowgxbagw.supabase.co/rest/v1/rpc/keepalive" \
+            -H "apikey: sb_publishable_snSRK_murhgjcGpvQYw4-g_J4RJd8tM" \
+            -H "Content-Type: application/json" -d '{}')
+          echo "$BODY"
+          test "$(echo "$BODY" | tail -n1)" = "200"
