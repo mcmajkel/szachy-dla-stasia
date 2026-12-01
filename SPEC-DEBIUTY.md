@@ -1,6 +1,6 @@
 # Spec: moduł „Debiut" — nauka otwarć
 
-Status: **plan zatwierdzony**, nic jeszcze nie zaimplementowane (11.2026). Decyzje — §9.
+Status: **plan zatwierdzony**; **blok B zaimplementowany** (faza 10, 48 zadań, `tools/generuj-debiut.js`, 12.2026). Decyzje — §9.
 
 ## TL;DR
 

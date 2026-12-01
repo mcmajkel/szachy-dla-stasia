@@ -252,6 +252,93 @@ function ruchyDajacePata(fen) {
   }).map(uci);
 }
 
+/* ---------- debiut, blok B: pułapki z pierwszych ruchów ---------- */
+
+/** FEN z oddanym ruchem (ta sama pozycja, ruch ma druga strona); null, gdy strona na ruchu jest w szachu */
+function fenZOddanymRuchem(fen) {
+  const c = new Chess(fen);
+  if (c.isCheck()) return null;
+  const cz = fen.split(" ");
+  cz[1] = cz[1] === "w" ? "b" : "w";
+  cz[3] = "-";
+  return cz.join(" ");
+}
+
+/** pola, na których przeciwnik dałby mata, gdyby to on był teraz na ruchu */
+function grozbaMata(fen) {
+  const odwr = fenZOddanymRuchem(fen);
+  if (!odwr) return [];
+  return [...new Set(matyW1(odwr).map((r) => r.slice(2, 4)))];
+}
+
+/** ruchy, po których przeciwnik nie ma mata w 1 (sens tylko, gdy grozbaMata jest niepusta) */
+function obronyPrzedMatem(fen) {
+  const c = new Chess(fen);
+  return c.moves({ verbose: true }).filter((m) => {
+    c.move(m);
+    const mat = matyW1(c.fen()).length > 0;
+    c.undo();
+    return !mat;
+  }).map(uci);
+}
+
+/**
+ * Ile zyska strona na ruchu, bijąc na polu `pole` (wymiana do końca,
+ * zawsze najtańszą bierką, z prawem przerwania). 0 = nic nie zyska.
+ */
+function wymianaNaPolu(c, pole) {
+  const cel = c.get(pole);
+  if (!cel) return 0;
+  const bicia = c.moves({ verbose: true }).filter((o) => o.to === pole && o.captured);
+  if (!bicia.length) return 0;
+  bicia.sort((a, b) => WARTOSC[a.piece] - WARTOSC[b.piece]);
+  const o = bicia[0];
+  c.move(o);
+  const zysk = (c.isCheckmate() ? 1000 : WARTOSC[cel.type]) - wymianaNaPolu(c, pole);
+  c.undo();
+  return Math.max(0, zysk);
+}
+
+/**
+ * Obrona, która jest złym ruchem: król wychodzi (traci roszadę) albo ruszona
+ * bierka staje tam, gdzie przeciwnik ją zbije z zyskiem.
+ * Zwraca "krol" | "strata" | null.
+ */
+function slabaObrona(fen, ruch) {
+  const c = new Chess(fen);
+  const m = c.moves({ verbose: true }).find((x) => uci(x) === ruch);
+  if (!m) return null;
+  if (m.piece === "k") return "krol";
+  c.move(m);
+  const traci = wymianaNaPolu(c, m.to) > 0;
+  c.undo();
+  return traci ? "strata" : null;
+}
+
+/**
+ * Obrona z tempem: obrona przed matem, która nie jest słaba, nie jest ruchem
+ * hetmana ani króla i albo wyprowadza skoczka/gońca z pierwszej linii,
+ * albo atakuje hetmana przeciwnika.
+ */
+function obronyZRozwojem(fen) {
+  const c = new Chess(fen);
+  const pierwsza = c.turn() === "w" ? "1" : "8";
+  const obrony = obronyPrzedMatem(fen);
+  return c.moves({ verbose: true }).filter((m) => {
+    if (!obrony.includes(uci(m))) return false;
+    if (m.piece === "q" || m.piece === "k") return false;
+    if (slabaObrona(fen, uci(m))) return false;
+    if ((m.piece === "n" || m.piece === "b") && m.from[1] === pierwsza) return true;
+    c.move(m);
+    let atakHetmana = false;
+    for (const rzad of c.board()) for (const p of rzad) {
+      if (p && p.type === "q" && p.color === c.turn() && atakujeZPola(c, m.to, p.square)) atakHetmana = true;
+    }
+    c.undo();
+    return atakHetmana;
+  }).map(uci);
+}
+
 /* ---------- właściwa walidacja ---------- */
 
 const SILNIK = {
@@ -267,7 +354,13 @@ const SILNIK = {
   "w-przelocie": wPrzelocie,
   "czy-roszada": czyRoszada,
   "mat-pat-szach": matPatSzach,
+  "grozba-mata": grozbaMata,
+  "obrona-przed-matem": obronyPrzedMatem,
+  "obrona-z-rozwojem": obronyZRozwojem,
 };
+
+/* motywy, w których zadanie ma sens tylko przy grożącym macie */
+const WYMAGA_GROZBY = ["grozba-mata", "obrona-przed-matem", "obrona-z-rozwojem"];
 
 function walidujZadanie(z) {
   const bledy = [];
@@ -286,9 +379,23 @@ function walidujZadanie(z) {
     bledy.push("rozwiazania musi byc niepusta tablica");
   }
 
-  // 3. liczba bierek — badania: 6-latek gubi sie przy zatloczonej planszy
+  // 3. liczba bierek — badania: 6-latek gubi sie przy zatloczonej planszy.
+  //    Z polem `strefa` liczą się tylko bierki w strefie (reszta jest przyciemniona).
   const bierki = z.fen.split(" ")[0].replace(/[^a-zA-Z]/g, "").length;
-  if (bierki > 7) ostrzezenia.push(`${bierki} bierek na planszy (dla 6-latka zalecane <= 7)`);
+  if (z.strefa) {
+    if (!Array.isArray(z.strefa) || z.strefa.some((p) => !/^[a-h][1-8]$/.test(p))) {
+      bledy.push("strefa musi byc tablica pol, np. [\"f7\",\"h5\"]");
+    } else {
+      const wStrefie = z.strefa.filter((p) => c.get(p)).length;
+      if (wStrefie > 9) ostrzezenia.push(`${wStrefie} bierek w strefie (zalecane <= 9)`);
+      // bierka, którą trzeba ruszyć, nie może być przyciemniona
+      const ruchy = [...(z.rozwiazania || []), ...Object.keys(z.oceny || {}), ...Object.keys(z.pulapki || {})];
+      for (const r of ruchy) {
+        if (z.typ === "wskaz-pole") { if (!z.strefa.includes(r)) bledy.push(`pole "${r}" poza strefa`); continue; }
+        if (!z.strefa.includes(r.slice(0, 2))) bledy.push(`ruch "${r}": bierka z ${r.slice(0, 2)} poza strefa (bylaby przyciemniona)`);
+      }
+    }
+  } else if (bierki > 7) ostrzezenia.push(`${bierki} bierek na planszy (dla 6-latka zalecane <= 7)`);
 
   // 3b. pytania wyboru: każda odpowiedź z rozwiazania musi być przyciskiem
   if (z.typ === "wybor") {
@@ -297,8 +404,16 @@ function walidujZadanie(z) {
     for (const r of z.rozwiazania || []) if (!ids.includes(r)) bledy.push(`rozwiazanie "${r}" nie ma przycisku w odpowiedzi`);
   }
 
-  // 3c. pulapki = ruchy z osobnym komunikatem; dziś tylko „to pat", więc każdy musi dawać pata
-  if (z.pulapki) {
+  // 3c. pulapki = złe ruchy z osobnym komunikatem.
+  //     W zadaniach na mata (faza 8) to ruchy dające pata — i każdy taki ruch musi mieć komunikat.
+  //     W innych motywach: legalny ruch, który nie jest rozwiązaniem.
+  if (z.pulapki && z.motyw !== "mat-w-1") {
+    const legalne = wszystkieLegalne(z.fen);
+    for (const r of Object.keys(z.pulapki)) {
+      if (!legalne.includes(r)) bledy.push(`pulapka "${r}" jest nielegalna`);
+      if ((z.rozwiazania || []).includes(r)) bledy.push(`pulapka "${r}" jest jednoczesnie rozwiazaniem`);
+    }
+  } else if (z.pulapki) {
     const paty = ruchyDajacePata(z.fen);
     for (const r of Object.keys(z.pulapki)) {
       if (!paty.includes(r)) bledy.push(`pulapka "${r}" nie daje pata`);
@@ -306,6 +421,23 @@ function walidujZadanie(z) {
     }
     const brak = paty.filter((r) => !(r in z.pulapki));
     if (brak.length) bledy.push(`ruchy dajace pata bez komunikatu w pulapki: ${brak.join(", ")}`);
+  }
+
+  // 3c'. oceny = ruch zaliczony, ale z komentarzem zamiast „Brawo!" (np. obrona królem)
+  if (z.oceny) {
+    for (const r of Object.keys(z.oceny)) {
+      if (!(z.rozwiazania || []).includes(r)) bledy.push(`ocena "${r}" nie jest rozwiazaniem`);
+    }
+    if (z.motyw === "obrona-przed-matem") {
+      const slabe = (z.rozwiazania || []).filter((r) => slabaObrona(z.fen, r));
+      const brak = slabe.filter((r) => !(r in z.oceny));
+      const zbedne = Object.keys(z.oceny).filter((r) => !slabe.includes(r));
+      if (brak.length) bledy.push(`slabe obrony bez komentarza w oceny: ${brak.join(", ")}`);
+      if (zbedne.length) bledy.push(`oceny dla obron, ktore nie sa slabe: ${zbedne.join(", ")}`);
+    }
+  }
+  if (WYMAGA_GROZBY.includes(z.motyw) && grozbaMata(z.fen).length === 0) {
+    bledy.push("w tej pozycji przeciwnik nie grozi matem");
   }
 
   // 3d. ostatniRuch: musi pasować do pola przelotu z FEN
@@ -432,4 +564,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { roszady, wPrzelocie, czyRoszada, matPatSzach, ruchyDajacePata, matyW1, wszystkieLegalne, biciaWiszacych, widelce, polaZwiazane, szachyBezpieczne, ratunki, maBicieNaMaterial, walidujZadanie, atakujeZPola, WARTOSC };
+module.exports = { wymianaNaPolu, grozbaMata, obronyPrzedMatem, obronyZRozwojem, slabaObrona, fenZOddanymRuchem, roszady, wPrzelocie, czyRoszada, matPatSzach, ruchyDajacePata, matyW1, wszystkieLegalne, biciaWiszacych, widelce, polaZwiazane, szachyBezpieczne, ratunki, maBicieNaMaterial, walidujZadanie, atakujeZPola, WARTOSC };
