@@ -64,7 +64,7 @@ Szczegóły, decyzje i historia zmian: [SPEC-LOGOWANIE.md](SPEC-LOGOWANIE.md).
 
 ## 📚 Zadania
 
-**556 zadań** w paczkach w katalogu `zadania/`. Rozwiązania liczy silnik (`chess.js`) w `tools/generuj.js` (fazy 1–7), `tools/generuj-faza8.js` (faza 8) i `tools/generuj-debiut.js` (moduł Debiut, faza 10), a `tools/waliduj.js` sprawdza je ponownie: obecnie 0 błędów i 3 ostrzeżenia (`f2-02` — dla tego motywu sprawdzana jest tylko legalność; `f3-01` — 10 bierek na planszy, zalecane ≤ 7; `d10b-06` — 10 bierek w strefie, zalecane ≤ 9).
+**556 zadań** w paczkach w katalogu `zadania/`. Rozwiązania liczy silnik (`chess.js`) w `tools/generuj.js` (fazy 1–7), `tools/generuj-faza8.js` (faza 8) i `tools/generuj-debiut.js` (moduł Debiut, faza 10), a `tools/waliduj.js` sprawdza je ponownie: obecnie 0 błędów i 5 ostrzeżeń (`f2-02` — dla tego motywu sprawdzana jest tylko legalność; `f3-01` — 10 bierek na planszy, zalecane ≤ 7; `d10c-01`, `d10c-02`, `d10c-04` — 10 bierek w strefie, zalecane ≤ 9). Walidacja paczki 10 trwa ok. pół minuty, bo liczy krótkie warianty dla każdej obrony.
 
 Kolejność faz idzie za **Krokiem 1 metody Stappenmethode** — mat celowo nie jest pierwszy, bo metoda stawia go dopiero jako lekcję 7, po biciu i obronie:
 

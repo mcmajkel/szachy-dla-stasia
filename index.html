@@ -845,6 +845,12 @@ Board.prototype.addPieceEl = function(sq, p){
   this.pieceEls[sq] = el;
   return el;
 };
+// zdejmuje przyciemnienie ze wszystkich bierek (koniec zadania)
+Board.prototype.odslon = function(){
+  var self = this;
+  Object.keys(this.pieceEls).forEach(function(sq){ self.pieceEls[sq].classList.remove("przygaszona"); });
+  this.strefa = null;
+};
 Board.prototype.clearHighlights = function(){
   var self = this;
   Object.keys(this.squareEls).forEach(function(sq){
@@ -1237,6 +1243,7 @@ function openTask(taskId, session){
         finalizeSolve(task.id, wrongCount===0 && !usedHint);
         setTimeout(function(){
           if(fromSq && toSq){ board.commitMove(fromSq, toSq); }
+          board.odslon();   // po rozwiązaniu cała pozycja jasna
           showExplanation(task, ocena);
         }, 800);
       }

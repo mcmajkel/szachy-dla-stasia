@@ -128,8 +128,8 @@ Walidator ostrzega też, gdy na planszy jest więcej niż 7 bierek (z polem `str
 | `czy-roszada` | `tak` / `nie` — czy strona na ruchu może zrobić roszadę |
 | `mat-pat-szach` | `mat` / `pat` / `szach` / `nic` — stan pozycji dla strony na ruchu |
 | `grozba-mata` | pola, na których przeciwnik dałby mata, gdyby to on był na ruchu (`wskaz-pole`) |
-| `obrona-przed-matem` | wszystkie ruchy, po których przeciwnik nie ma mata w 1; słabe obrony (król, strata bierki w wymianie) muszą mieć komentarz w `oceny` |
-| `obrona-z-rozwojem` | obrony, które nie są słabe, nie są ruchem hetmana ani króla i wyprowadzają skoczka/gońca albo atakują hetmana |
+| `obrona-przed-matem` | wszystkie ruchy, po których przeciwnik nie ma mata w 1. Słabe obrony muszą mieć komentarz w `oceny`: król wychodzi; przeciwnik i tak daje mata w 2 albo wygrywa figurę (krótkie liczenie: bicie/szach — odpowiedź — bicie/szach — bicia do końca); pion zasłania przekątną gońca i ginie (d5); hetman wychodzi za daleko. Pozycja, w której liczenie widzi tylko stratę piona bez zasłony (np. d4 z kontrgrą), to błąd — wybierz inną |
+| `obrona-z-rozwojem` | dobre obrony, które są ruchem piona/skoczka/gońca atakującym hetmana albo ruchem skoczka/gońca poza linie a i h (SPEC-DEBIUTY §4 B3) |
 
 Motyw spoza tej listy = walidator sprawdzi tylko, czy ruchy są legalne, i powie o tym wprost. Nowy motyw dopisujesz w `tools/waliduj.js` w tablicy `SILNIK`.
 

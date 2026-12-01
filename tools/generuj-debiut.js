@@ -37,7 +37,9 @@ function przetasuj(t) {
 
 const uci = (m) => m.from + m.to + (m.promotion || "");
 const LITERA_PL = { k: "K", q: "H", r: "W", b: "G", n: "S", p: "" };
-const NAZWA_PL = { k: "króla", q: "hetmana", r: "wieżę", b: "gońca", n: "skoczka", p: "piona" };
+const NAZWA_PL = { k: "króla", q: "hetmana", r: "wieżę", b: "gońca", n: "skoczka", p: "piona" };   // biernik
+const MIANOWNIK = { k: "król", q: "hetman", r: "wieża", b: "goniec", n: "skoczek", p: "pion" };
+const STAL = { k: "stał", q: "stał", r: "stała", b: "stał", n: "stał", p: "stał" };
 const nowyId = (prefiks, n) => `${prefiks}-${String(n).padStart(2, "0")}`;
 const PRZECIWNIK = { w: "białe", b: "czarne" };
 
@@ -201,14 +203,42 @@ function pozycjeZGrozba(ile, warunek = () => true) {
   return wynik;
 }
 
-const KOMENTARZ = {
-  krol: "Bronisz, ale król wyszedł na środek i stracił roszadę. Lepiej zasłonić pole albo bronić go figurą.",
-  strata: (fen, r) => {
+/** komentarz do słabej obrony (pole `oceny` w B2, `pulapki` w B3) */
+function komentarz(fen, r) {
+  const rodzaj = W.slabaObrona(fen, r);
+  if (rodzaj === "krol") return "Bronisz, ale król wyszedł na środek i stracił roszadę. Lepiej zasłonić pole albo bronić go figurą.";
+  if (rodzaj === "hetman") return "Bronisz, ale hetman wyszedł za daleko za wcześnie. Przeciwnik będzie go gonił i zyska czas. Hetman czeka! 👸";
+  if (rodzaj === "pion") return "Bronisz, ale oddajesz piona: przeciwnik go zbije. Poszukaj obrony bez straty.";
+  if (rodzaj === "strata") {
     const c = new Chess(fen);
-    const m = c.moves({ verbose: true }).find((x) => uci(x) === r);
-    return `Bronisz przed matem, ale przeciwnik zabierze ci ${NAZWA_PL[m.piece]} z ${m.to}. Poszukaj obrony bez straty.`;
-  },
-};
+    c.move({ from: r.slice(0, 2), to: r.slice(2, 4), promotion: "q" });
+    const { zysk, ruch } = W.liczZysk(c.fen());
+    const jak = ruch ? ruchPL(c.fen(), ruch) : null;
+    return zysk >= 100
+      ? `Ten ruch nie wystarczy: przeciwnik i tak da mata${jak ? `, zaczynając od ${jak}` : ""}. Poszukaj innej obrony.`
+      : `Bronisz przed matem, ale przeciwnik wygra materiał${jak ? ` (zaczyna od ${jak})` : ""}. Poszukaj obrony bez straty.`;
+  }
+  return null;
+}
+/** czy wszystkie obrony da się jasno ocenić krótkim liczeniem (bez „niejasnych" gambitów) */
+const obronyJasne = (fen) => W.obronyPrzedMatem(fen).every((r) => W.slabaObrona(fen, r) !== "niejasna");
+
+/** dobre obrony, które warto pokazać jako przykład: najpierw figury, bez pionów f/g/h (lekcja z mata głupca) */
+function przykladyObron(fen, dobre) {
+  const c = new Chess(fen);
+  const ruchy = dobre.map((r) => c.moves({ verbose: true }).find((m) => uci(m) === r));
+  const atakujeHetmana = (m) => {
+    c.move(m);
+    const tak = c.board().flat().some((p) => p && p.type === "q" && p.color === c.turn() && W.atakujeZPola(c, m.to, p.square));
+    c.undo();
+    return tak;
+  };
+  const ok = ruchy.filter((m) => !(m.piece === "p" && "fgh".includes(m.from[0]) && !atakujeHetmana(m)));
+  const szach = (m) => { c.move(m); const t = c.isCheck(); c.undo(); return t; };
+  // najpierw figura do środka, potem pion goniący hetmana, hetman; na końcu brzeg i szachy
+  const ranga = (m) => (szach(m) ? 5 : "nb".includes(m.piece) && !"ah".includes(m.to[0]) ? 0 : m.piece === "p" ? 1 : m.piece === "q" ? 2 : 3);
+  return ok.sort((a, b) => ranga(a) - ranga(b)).slice(0, 3).map((m) => ruchPL(fen, uci(m)));
+}
 
 /* =========================================================
    B1 — Co grozi? (wskaz-pole)
@@ -240,19 +270,20 @@ function generujCoGrozi({ ile, prefiks, poziom, faza }) {
    ========================================================= */
 function generujObron({ ile, prefiks, poziom, faza }) {
   // tylko pozycje z co najmniej jedną słabą obroną — żeby pole `oceny` miało co robić
-  const pozycje = pozycjeZGrozba(ile, (fen) => W.obronyPrzedMatem(fen).some((r) => W.slabaObrona(fen, r)));
+  const pozycje = pozycjeZGrozba(ile, (fen) => obronyJasne(fen)
+    && W.obronyPrzedMatem(fen).some((r) => W.slabaObrona(fen, r))
+    && przykladyObron(fen, W.obronyPrzedMatem(fen).filter((r) => !W.slabaObrona(fen, r))).length >= 2);
   return pozycje.map(({ c, san }, i) => {
     const fen = c.fen();
     const cel = W.grozbaMata(fen)[0];
     const obrony = W.obronyPrzedMatem(fen);
     const oceny = {};
     for (const r of obrony) {
-      const s = W.slabaObrona(fen, r);
-      if (s === "krol") oceny[r] = KOMENTARZ.krol;
-      else if (s === "strata") oceny[r] = KOMENTARZ.strata(fen, r);
+      const k = komentarz(fen, r);
+      if (k) oceny[r] = k;
     }
     const dobre = obrony.filter((r) => !oceny[r]);
-    const przyklady = dobre.slice(0, 3).map((r) => ruchPL(fen, r)).join(", ");
+    const przyklady = przykladyObron(fen, dobre).join(", ");
     const odwr = W.fenZOddanymRuchem(fen);
     return {
       id: nowyId(prefiks, i + 1), faza, poziom, motyw: "obrona-przed-matem", typ: "ruch",
@@ -263,7 +294,7 @@ function generujObron({ ile, prefiks, poziom, faza }) {
       strefa: strefa(fen, { pola: [cel, krolPole(c, c.turn())], ruchy: obrony, kolorAtaku: inny(c.turn()) }),
       partia: partiaPL(san),
       podpowiedz: `Możesz zasłonić drogę hetmanowi albo gońcowi, przegonić hetmana albo dać ${cel} drugiego obrońcę.`,
-      wyjasnienie: `Mat na ${cel} powstrzymany! Dobre obrony w tej pozycji to np. ${przyklady}.`,
+      wyjasnienie: `Najlepsze obrony w tej pozycji to np. ${przyklady}: bronią ${cel} i niczego nie oddają.`,
     };
   });
 }
@@ -272,10 +303,14 @@ function generujObron({ ile, prefiks, poziom, faza }) {
    B3 — Obrona z tempem (obrona + rozwój albo atak na hetmana)
    ========================================================= */
 function generujObronaZTempem({ ile, prefiks, poziom, faza }) {
-  const pozycje = pozycjeZGrozba(ile, (fen) => {
-    const dobre = W.obronyZRozwojem(fen);
-    return dobre.length >= 1 && dobre.length <= 3 && W.obronyPrzedMatem(fen).length > dobre.length;
-  });
+  // SPEC-DEBIUTY §4 B3: cel to jedna odpowiedź
+  // połowa zadań z odpowiedzią pionem (g6 goni hetmana), połowa skoczkiem (Sf6 wychodzi do środka)
+  const rodzaj = (fen) => { const r = W.obronyZRozwojem(fen); return r.length === 1 ? new Chess(fen).get(r[0].slice(0, 2)).type : null; };
+  const pozycje = [
+    // (niejasne obrony nie przeszkadzają: w B3 dostają tylko ogólną pułapkę „szukamy obrony z tempem")
+    ...pozycjeZGrozba(Math.ceil(ile / 2), (fen) => rodzaj(fen) === "p"),
+    ...pozycjeZGrozba(Math.floor(ile / 2), (fen) => "nb".includes(rodzaj(fen) || "x")),
+  ];
   return pozycje.map(({ c, san }, i) => {
     const fen = c.fen();
     const cel = W.grozbaMata(fen)[0];
@@ -283,10 +318,7 @@ function generujObronaZTempem({ ile, prefiks, poziom, faza }) {
     const pulapki = {};
     for (const r of W.obronyPrzedMatem(fen)) {
       if (dobre.includes(r)) continue;
-      const s = W.slabaObrona(fen, r);
-      pulapki[r] = s === "krol" ? "Król na środku? Tak nie broń. Szukaj obrony, która wyprowadza figurę albo goni hetmana."
-        : s === "strata" ? KOMENTARZ.strata(fen, r)
-        : "To broni, ale szukamy obrony, która przy okazji wyprowadza figurę albo atakuje hetmana.";
+      pulapki[r] = komentarz(fen, r) || "To broni, ale szukamy obrony, która przy okazji wyprowadza figurę do środka albo atakuje hetmana.";
     }
     const odwr = W.fenZOddanymRuchem(fen);
     return {
@@ -297,8 +329,14 @@ function generujObronaZTempem({ ile, prefiks, poziom, faza }) {
       fen, rozwiazania: dobre, pulapki,
       strefa: strefa(fen, { pola: [cel, krolPole(c, c.turn())], ruchy: W.obronyPrzedMatem(fen), kolorAtaku: inny(c.turn()) }),
       partia: partiaPL(san),
-      podpowiedz: "Skoczek, który staje obok króla, broni tego pola. Pion może przegonić hetmana.",
-      wyjasnienie: `${dobre.map((r) => ruchPL(fen, r)).join(" albo ")} — bronisz ${cel} i jednocześnie robisz coś pożytecznego. Dwa cele jednym ruchem!`,
+      podpowiedz: "Skoczek, który wychodzi do środka, może bronić tego pola. Pion albo figura może przegonić hetmana.",
+      wyjasnienie: (() => {
+        const m = c.moves({ verbose: true }).find((x) => uci(x) === dobre[0]);
+        c.move(m);
+        const goni = c.board().flat().some((p) => p && p.type === "q" && p.color === c.turn() && W.atakujeZPola(c, m.to, p.square));
+        c.undo();
+        return `${ruchPL(fen, dobre[0])} — bronisz ${cel} i ${goni ? "przeganiasz hetmana" : "wyprowadzasz figurę do środka"}. Dwa cele jednym ruchem!`;
+      })(),
     };
   });
 }
@@ -468,6 +506,8 @@ function generujWisi({ ile, prefiks, poziom, faza, minRuchow, maxRuchow }) {
     if (!bezpieczne) continue;
     const klucz = fen.split(" ").slice(0, 2).join(" ");
     if (widziane.has(klucz)) continue;
+    // za dużo bić naraz = za dużo jasnych bierek; 6-latek się gubi
+    if (c.moves({ verbose: true }).filter((m) => m.captured).length > 3) continue;
     widziane.add(klucz);
     // wisi bierka, która właśnie się ruszyła — inaczej to nie „błąd przeciwnika", tylko przypadek
     const ostatni = c.history({ verbose: true }).pop().to;
@@ -483,11 +523,11 @@ function generujWisi({ ile, prefiks, poziom, faza, minRuchow, maxRuchow }) {
       // jasne: wszystkie bicia (też te złe) i obrońcy celów — dziecko samo sprawdza, co wisi
       strefa: (() => {
         const wszystkieBicia = c.moves({ verbose: true }).filter((m) => m.captured).map(uci);
-        return strefa(fen, { pola: wszystkieBicia.map((r) => r.slice(2, 4)), ruchy: wszystkieBicia, kolorAtaku: ["w", "b"] });
+        return strefa(fen, { pola: wszystkieBicia.map((r) => r.slice(2, 4)), ruchy: wszystkieBicia, kolorAtaku: inny(c.turn()) });
       })(),
       partia: partiaPL(san),
-      podpowiedz: `Sprawdź ostatni ruch przeciwnika. Czy ${NAZWA_PL[ofiara.type]} ma obrońcę?`,
-      wyjasnienie: `${ruchPL(fen, glowne)} — ${NAZWA_PL[ofiara.type]} stał bez obrony. W debiucie każdy ruch sprawdzaj: czy moja bierka nie wisi?`,
+      podpowiedz: `Sprawdź ostatni ruch przeciwnika. Czy ${MIANOWNIK[ofiara.type]} ma obrońcę?`,
+      wyjasnienie: `${ruchPL(fen, glowne)} — ${MIANOWNIK[ofiara.type]} ${STAL[ofiara.type]} bez obrony. W debiucie każdy ruch sprawdzaj: czy moja bierka nie wisi?`,
     });
   }
   return wynik;

@@ -299,36 +299,156 @@ function wymianaNaPolu(c, pole) {
   return Math.max(0, zysk);
 }
 
-/**
- * Obrona, która jest złym ruchem: król wychodzi (traci roszadę) albo ruszona
- * bierka staje tam, gdzie przeciwnik ją zbije z zyskiem.
- * Zwraca "krol" | "strata" | null.
+/* ---------- krótkie liczenie wariantów (bez silnika, sam chess.js) ----------
+ * Pytanie: ile materiału strona na ruchu wygra siłą w najbliższych ruchach?
+ * Liczymy 3 półruchy: ruch wymuszający (bicie albo szach) — dowolna odpowiedź —
+ * ruch wymuszający, a potem same bicia do uspokojenia pozycji. Mat = MAT.
+ * To wystarcza, żeby złapać mat w 2 (Hxf7+ Kd7 Ge6#) i straty typu Hxe4+ i Hxh1,
+ * a nie karze dobrych ruchów, po których wymiana kończy się na zero (np. d4 z odbiciem).
  */
+const MAT = 100;
+const GLEB_SPOKOJ = 8;
+function material(c, kolor) {
+  let w = 0;
+  for (const rzad of c.board()) for (const p of rzad) {
+    if (p && p.type !== "k") w += (p.color === kolor ? 1 : -1) * WARTOSC[p.type];
+  }
+  return w;
+}
+/** kolejność: najpierw bicie najcenniejszej bierki najtańszą (szybsze cięcia alfa-beta) */
+function poBiciach(ruchy) {
+  return ruchy.sort((a, b) => ((b.captured ? WARTOSC[b.captured] * 10 - WARTOSC[b.piece] : -100)
+    - (a.captured ? WARTOSC[a.captured] * 10 - WARTOSC[a.piece] : -100)));
+}
+/** ocena z punktu widzenia strony na ruchu; tylko bicia (quiescence), stand-pat dozwolony */
+function spokoj(c, alfa, beta, glebokosc) {
+  const ja = c.turn();
+  if (c.isCheckmate()) return -MAT;
+  const stoj = material(c, ja);
+  if (glebokosc === 0) return stoj;
+  if (stoj >= beta) return stoj;
+  if (stoj > alfa) alfa = stoj;
+  for (const m of poBiciach(c.moves({ verbose: true }).filter((x) => x.captured))) {
+    c.move(m);
+    const w = -spokoj(c, -beta, -alfa, glebokosc - 1);
+    c.undo();
+    if (w >= beta) return w;
+    if (w > alfa) alfa = w;
+  }
+  return alfa;
+}
+/** półruch strony, która szuka zysku: bicia i szachy (albo spokojny ruch = stand-pat) */
+function wymuszajacy(c, alfa, beta, dalej) {
+  if (c.isCheckmate()) return -MAT;
+  // w szachu trzeba odpowiedzieć dowolnym ruchem — wtedy bez wybierania
+  if (c.isCheck()) return obrona(c, alfa, beta, (c1, a1, b1) => spokoj(c1, a1, b1, GLEB_SPOKOJ));
+  const stoj = spokoj(c, alfa, beta, GLEB_SPOKOJ);
+  if (stoj >= beta) return stoj;
+  if (stoj > alfa) alfa = stoj;
+  for (const m of poBiciach(c.moves({ verbose: true }))) {
+    c.move(m);
+    if (!m.captured && !c.isCheck()) { c.undo(); continue; }
+    const w = -dalej(c, -beta, -alfa);
+    c.undo();
+    if (w >= beta) return w;
+    if (w > alfa) alfa = w;
+  }
+  return alfa;
+}
+/** półruch obrońcy: wszystkie ruchy */
+function obrona(c, alfa, beta, dalej) {
+  const ruchy = poBiciach(c.moves({ verbose: true }));
+  if (!ruchy.length) return c.isCheck() ? -MAT : 0;
+  for (const m of ruchy) {
+    c.move(m);
+    const w = -dalej(c, -beta, -alfa);
+    c.undo();
+    if (w >= beta) return w;
+    if (w > alfa) alfa = w;
+  }
+  return alfa;
+}
+/**
+ * Ile strona na ruchu w pozycji `fen` wygra siłą (punkty materiału, mat = 100)
+ * i od jakiego ruchu zaczyna. {zysk: 0, ruch: null} = nic nie wygrywa.
+ */
+function liczZysk(fen) {
+  const c = new Chess(fen);
+  const start = material(c, c.turn());
+  const poObronie = (c1, a1, b1) => obrona(c1, a1, b1, (c2, a2, b2) =>
+    wymuszajacy(c2, a2, b2, (c3, a3, b3) => spokoj(c3, a3, b3, GLEB_SPOKOJ)));
+  let najlepszy = { zysk: 0, ruch: null };
+  for (const m of c.moves({ verbose: true })) {
+    c.move(m);
+    if (!m.captured && !c.isCheck()) { c.undo(); continue; }
+    const w = -poObronie(c, -Infinity, Infinity);
+    c.undo();
+    const zysk = w >= MAT - 1 ? MAT : Math.max(0, w - start);
+    if (zysk > najlepszy.zysk) najlepszy = { zysk, ruch: uci(m) };
+  }
+  return najlepszy;
+}
+const zyskWymuszony = (fen) => liczZysk(fen).zysk;
+const ruchZysku = (fen) => liczZysk(fen).ruch;
+
+/**
+ * Obrona, która jest złym ruchem. Zwraca:
+ *   "krol"     — król wychodzi (traci roszadę),
+ *   "strata"   — przeciwnik i tak daje mata (np. w 2) albo wygrywa figurę / jakość,
+ *   "pion"     — pion zasłania przekątną gońca (d5, d4, e6, e3), ale ginie (spec: „d5 oddaje piona"),
+ *   "hetman"   — hetman wychodzi daleko (reguła „hetman czeka"),
+ *   "niejasna" — krótkie liczenie widzi stratę piona, ale to może być gambit
+ *                (np. d4 z kontrgrą); takich pozycji nie dajemy dziecku,
+ *   null       — dobra obrona.
+ */
+/** czy ruch staje między gońcem przeciwnika a polem f7/f2 */
+function zaslaniaGonca(c, m) {
+  const cel = m.color === "b" ? "f7" : "f2";
+  for (const rzad of c.board()) for (const p of rzad) {
+    if (!p || p.color === m.color || p.type !== "b") continue;
+    const k = (s) => s.charCodeAt(0) - 97, r = (s) => +s[1];
+    const dk = Math.sign(k(cel) - k(p.square)), dr = Math.sign(r(cel) - r(p.square));
+    if (Math.abs(k(cel) - k(p.square)) !== Math.abs(r(cel) - r(p.square))) continue;
+    for (let i = 1, kk = k(p.square) + dk, rr = r(p.square) + dr; kk !== k(cel); i++, kk += dk, rr += dr) {
+      if (String.fromCharCode(97 + kk) + rr === m.to) return true;
+    }
+  }
+  return false;
+}
+const PAMIEC_SLABYCH = new Map();
 function slabaObrona(fen, ruch) {
+  const klucz = fen + "|" + ruch;
+  if (!PAMIEC_SLABYCH.has(klucz)) PAMIEC_SLABYCH.set(klucz, slabaObronaLicz(fen, ruch));
+  return PAMIEC_SLABYCH.get(klucz);
+}
+function slabaObronaLicz(fen, ruch) {
   const c = new Chess(fen);
   const m = c.moves({ verbose: true }).find((x) => uci(x) === ruch);
   if (!m) return null;
   if (m.piece === "k") return "krol";
   c.move(m);
-  const traci = wymianaNaPolu(c, m.to) > 0;
+  const zysk = zyskWymuszony(c.fen());
   c.undo();
-  return traci ? "strata" : null;
+  if (zysk >= 2) return "strata";
+  if (zysk === 1) return m.piece === "p" && zaslaniaGonca(c, m) ? "pion" : "niejasna";
+  const rzad = +m.to[1];
+  if (m.piece === "q" && (m.color === "w" ? rzad >= 4 : rzad <= 5)) return "hetman";
+  return null;
 }
 
 /**
- * Obrona z tempem: obrona przed matem, która nie jest słaba, nie jest ruchem
- * hetmana ani króla i albo wyprowadza skoczka/gońca z pierwszej linii,
- * albo atakuje hetmana przeciwnika.
+ * Obrona z tempem (SPEC-DEBIUTY §4, B3 po przeglądzie 01.12): dobra obrona przed matem,
+ * która jest ruchem piona, skoczka albo gońca atakującym hetmana przeciwnika,
+ * albo ruchem skoczka/gońca na pole poza liniami a i h.
  */
 function obronyZRozwojem(fen) {
   const c = new Chess(fen);
-  const pierwsza = c.turn() === "w" ? "1" : "8";
   const obrony = obronyPrzedMatem(fen);
   return c.moves({ verbose: true }).filter((m) => {
     if (!obrony.includes(uci(m))) return false;
-    if (m.piece === "q" || m.piece === "k") return false;
+    if (!"pnb".includes(m.piece)) return false;
     if (slabaObrona(fen, uci(m))) return false;
-    if ((m.piece === "n" || m.piece === "b") && m.from[1] === pierwsza) return true;
+    if ("nb".includes(m.piece) && !"ah".includes(m.to[0])) return true;
     c.move(m);
     let atakHetmana = false;
     for (const rzad of c.board()) for (const p of rzad) {
@@ -429,7 +549,9 @@ function walidujZadanie(z) {
       if (!(z.rozwiazania || []).includes(r)) bledy.push(`ocena "${r}" nie jest rozwiazaniem`);
     }
     if (z.motyw === "obrona-przed-matem") {
-      const slabe = (z.rozwiazania || []).filter((r) => slabaObrona(z.fen, r));
+      const niejasne = (z.rozwiazania || []).filter((r) => slabaObrona(z.fen, r) === "niejasna");
+      if (niejasne.length) bledy.push(`obrony, ktorych krotkie liczenie nie rozstrzyga (gambit?): ${niejasne.join(", ")} — wybierz inna pozycje`);
+      const slabe = (z.rozwiazania || []).filter((r) => { const x = slabaObrona(z.fen, r); return x && x !== "niejasna"; });
       const brak = slabe.filter((r) => !(r in z.oceny));
       const zbedne = Object.keys(z.oceny).filter((r) => !slabe.includes(r));
       if (brak.length) bledy.push(`slabe obrony bez komentarza w oceny: ${brak.join(", ")}`);
@@ -564,4 +686,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { wymianaNaPolu, grozbaMata, obronyPrzedMatem, obronyZRozwojem, slabaObrona, fenZOddanymRuchem, roszady, wPrzelocie, czyRoszada, matPatSzach, ruchyDajacePata, matyW1, wszystkieLegalne, biciaWiszacych, widelce, polaZwiazane, szachyBezpieczne, ratunki, maBicieNaMaterial, walidujZadanie, atakujeZPola, WARTOSC };
+module.exports = { liczZysk, zyskWymuszony, ruchZysku, wymianaNaPolu, grozbaMata, obronyPrzedMatem, obronyZRozwojem, slabaObrona, fenZOddanymRuchem, roszady, wPrzelocie, czyRoszada, matPatSzach, ruchyDajacePata, matyW1, wszystkieLegalne, biciaWiszacych, widelce, polaZwiazane, szachyBezpieczne, ratunki, maBicieNaMaterial, walidujZadanie, atakujeZPola, WARTOSC };
