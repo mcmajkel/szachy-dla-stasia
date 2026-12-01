@@ -1,0 +1,20 @@
+# Utrzymuje darmowy projekt Supabase aktywnym (pauza po 7 dniach bez zapytań do bazy).
+# https://supabase.com/docs/guides/platform/free-project-pausing
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 6,18 * * *"   # 2x dziennie (UTC)
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Zapytanie do bazy (tabela postepy)
+        run: |
+          CODE=$(curl -sS -m 30 -o /dev/null -w "%{http_code}" \
+            "https://xakddwasuguaowgxbagw.supabase.co/rest/v1/postepy?select=*&limit=1" \
+            -H "apikey: sb_publishable_snSRK_murhgjcGpvQYw4-g_J4RJd8tM")
+          echo "HTTP $CODE"
+          test "$CODE" = "200"
