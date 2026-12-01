@@ -9,8 +9,6 @@ on:
   schedule:
     - cron: "17 6,18 * * *"   # 2x dziennie (UTC)
   workflow_dispatch:
-  push:  # TYMCZASOWO do testu
-    branches: [claude/fervent-hypatia-c9bbc4]
 
 jobs:
   ping:
