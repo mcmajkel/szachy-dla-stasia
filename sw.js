@@ -4,7 +4,7 @@
    WERSJA podbijaj, gdy zmieniasz listę PLIKI — stara pamięć zostanie wtedy wyczyszczona.
    tools/waliduj.js sprawdza, że PLIKI zgadza się z index.html i katalogiem zadania/. */
 var PREFIKS = "szachy-";
-var WERSJA = PREFIKS + "v3";
+var WERSJA = PREFIKS + "v4";
 var PLIKI = [
   "index.html",
   "manifest.json",
@@ -18,6 +18,7 @@ var PLIKI = [
   "zadania/pakiet-06-widelce.js",
   "zadania/pakiet-07-maty-techniczne.js",
   "zadania/pakiet-08-pelne-zasady.js",
+  "zadania/pakiet-10-debiut-pulapki.js",
   "scal.js",
   "figury/fantasy/bB.svg",
   "figury/fantasy/bK.svg",

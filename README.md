@@ -64,7 +64,7 @@ Szczegóły, decyzje i historia zmian: [SPEC-LOGOWANIE.md](SPEC-LOGOWANIE.md).
 
 ## 📚 Zadania
 
-**508 zadań** w paczkach w katalogu `zadania/`. Rozwiązania liczy silnik (`chess.js`) w `tools/generuj.js` (fazy 1–7) i `tools/generuj-faza8.js` (faza 8), a `tools/waliduj.js` sprawdza je ponownie: obecnie 0 błędów i 2 ostrzeżenia (`f2-02` — dla tego motywu sprawdzana jest tylko legalność; `f3-01` — 10 bierek na planszy, zalecane ≤ 7).
+**556 zadań** w paczkach w katalogu `zadania/`. Rozwiązania liczy silnik (`chess.js`) w `tools/generuj.js` (fazy 1–7), `tools/generuj-faza8.js` (faza 8) i `tools/generuj-debiut.js` (moduł Debiut, faza 10), a `tools/waliduj.js` sprawdza je ponownie: obecnie 0 błędów i 5 ostrzeżeń (`f2-02` — dla tego motywu sprawdzana jest tylko legalność; `f3-01` — 10 bierek na planszy, zalecane ≤ 7; `d10c-01`, `d10c-02`, `d10c-04` — 10 bierek w strefie, zalecane ≤ 9). Walidacja paczki 10 trwa ok. pół minuty, bo liczy krótkie warianty dla każdej obrony.
 
 Kolejność faz idzie za **Krokiem 1 metody Stappenmethode** — mat celowo nie jest pierwszy, bo metoda stawia go dopiero jako lekcję 7, po biciu i obronie:
 
@@ -78,10 +78,13 @@ Kolejność faz idzie za **Krokiem 1 metody Stappenmethode** — mat celowo nie 
 | 6. Podwójny atak | 11 | 50 |
 | 7. Maty techniczne | 13 | 52 |
 | 8. Pełne zasady | 9, 12, 14 | 76 |
+| 10. Debiut ♞: pułapki w debiucie | Krok 2 | 48 |
 
 Faza 8 to trzy zasady, których wcześniej nie było: **roszada** (zrób ją; w którą stronę wolno; „czy wolno?" tak/nie), **bicie w przelocie** (skok czarnego piona jest podświetlony na planszy) i **pat** („Mat, pat czy szach?" przyciskami oraz „Zamatuj — uważaj na pata!", gdzie ruch dający pata dostaje osobny komunikat). Roszadę robi się tapnięciem króla, a potem wieży albo pola docelowego.
 
-Każde zadanie ma `poziom` 1–3 (197 / 192 / 119). Aplikacja podnosi poziom w fazie dopiero, gdy dziecko opanuje obecny (≥ 6 rozwiązanych i ≥ 80% z nich za pierwszym razem bez podpowiedzi) albo rozwiąże wszystkie zadania z tego poziomu.
+Moduł **Debiut ♞** ([SPEC-DEBIUTY.md](SPEC-DEBIUTY.md)) nie siedzi w łańcuchu faz: faza 10 otwiera się po zaliczeniu fazy 4 i dokłada 1 zadanie do porcji dnia, dopóki nie zostanie zaliczona. Pozycje są z prawdziwych pierwszych ruchów (pełna plansza), więc bierki spoza strefy zadania są przyciemnione. Ćwiczenia: „Co grozi?" (wskaż pole mata), „Obroń f7/f2" (słaba obrona, np. królem, jest zaliczona z komentarzem), „Obrona z tempem", mat głupca, mat szewski, mat Legala i bierka wisząca w debiucie.
+
+Każde zadanie ma `poziom` 1–3 (211 / 210 / 135). Aplikacja podnosi poziom w fazie dopiero, gdy dziecko opanuje obecny (≥ 6 rozwiązanych i ≥ 80% z nich za pierwszym razem bez podpowiedzi) albo rozwiąże wszystkie zadania z tego poziomu.
 
 Skąd taki, a nie inny dobór — [RESEARCH-I-PROGRAM.md](RESEARCH-I-PROGRAM.md).
 
@@ -93,6 +96,7 @@ Pełna specyfikacja: **[FORMAT-ZADAN.md](FORMAT-ZADAN.md)**. W skrócie:
 cd tools && npm install     # raz
 node tools/generuj.js       # tworzy paczki 01–07 OD NOWA
 node tools/generuj-faza8.js # tworzy tylko paczkę 08
+node tools/generuj-debiut.js # tworzy tylko paczkę 10 (Debiut)
 node tools/waliduj.js       # musi dać "bledow: 0"
 ```
 

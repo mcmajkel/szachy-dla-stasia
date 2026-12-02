@@ -147,6 +147,8 @@ nav.bottom.bez-graj button[data-tab="graj"]{display:none;}
   transition:left .15s ease, top .15s ease; will-change:left,top;
 }
 .piece svg, .piece img{width:100%; height:100%; display:block;}
+/* bierki spoza strefy zadania (pole `strefa`) — widać je, ale nie kłują w oczy */
+.piece.przygaszona{opacity:.38;}
 .piece img{pointer-events:none; -webkit-user-drag:none; user-select:none;}
 .zestawy{display:flex; flex-direction:column; gap:8px; margin:8px 0 4px;}
 .zestaw-opt{display:flex; align-items:center; gap:10px; width:100%; padding:8px 10px; background:#fff; border:2px solid #e6dccb; border-radius:14px; text-align:left; color:var(--ink);}
@@ -173,6 +175,8 @@ nav.bottom.bez-graj button[data-tab="graj"]{display:none;}
 .status-line{text-align:center; font-weight:700; margin:6px 0; min-height:22px;}
 .status-line.ok{color:var(--accent);}
 .status-line.bad{color:var(--accent2);}
+.status-line.meh{color:#b7791f;}
+.task-head .partia{display:block; font-size:12px; opacity:.6; margin-top:2px;}
 .counter-pill{display:inline-block; background:#eee0c9; padding:4px 12px; border-radius:999px; font-weight:700; font-size:14px; margin-bottom:6px;}
 
 .explain-overlay{
@@ -402,6 +406,7 @@ window.ZADANIA_PAKIET = function (pakiet) {
 <script src="zadania/pakiet-06-widelce.js"></script>
 <script src="zadania/pakiet-07-maty-techniczne.js"></script>
 <script src="zadania/pakiet-08-pelne-zasady.js"></script>
+<script src="zadania/pakiet-10-debiut-pulapki.js"></script>
 <script src="scal.js"></script>
 
 <script>
@@ -468,9 +473,28 @@ var FAZY = [
   {id:5, nazwa:"Co się opłaca",    ikona:"💰", lekcja:"lekcja 10"},
   {id:6, nazwa:"Podwójny atak",    ikona:"🍴", lekcja:"lekcja 11"},
   {id:7, nazwa:"Maty techniczne",  ikona:"🪜", lekcja:"lekcja 13"},
-  {id:8, nazwa:"Pełne zasady",     ikona:"👑", lekcja:"lekcje 9, 12, 14"}
+  {id:8, nazwa:"Pełne zasady",     ikona:"👑", lekcja:"lekcje 9, 12, 14"},
+  /* Moduł „Debiut ♞" (SPEC-DEBIUTY.md). Fazy modułu nie siedzą w łańcuchu 1→8:
+     każda ma własny próg `odblokujPo` (numer fazy, którą trzeba zaliczyć). */
+  {id:10, nazwa:"Pułapki w debiucie", ikona:"♞", lekcja:"Krok 2", modul:"Debiut ♞", odblokujPo:4}
 ];
-var OSTATNIA_FAZA = FAZY[FAZY.length-1].id;
+// ostatnia faza łańcucha (bez modułów) — do niej dochodzi STATE.odblokowanaFaza
+var OSTATNIA_FAZA = FAZY.filter(function(f){ return !f.modul; }).slice(-1)[0].id;
+function fazaInfo(id){ return FAZY.find(function(f){ return f.id===id; }); }
+function fazaModulu(id){ var f = fazaInfo(id); return !!(f && f.modul); }
+/* Czy dziecko ma dostęp do fazy: łańcuch po kolei, moduł po zaliczeniu fazy `odblokujPo`. */
+function fazaDostepna(id){
+  var f = fazaInfo(id);
+  if(!f) return false;
+  if(f.modul) return STATE.odblokowanaFaza > f.odblokujPo;
+  return id <= STATE.odblokowanaFaza;
+}
+/* Fazy modułu, które są już dostępne, ale jeszcze nie zaliczone (80% czysto). */
+function modulyWToku(){
+  return FAZY.filter(function(f){
+    return f.modul && fazaDostepna(f.id) && tasksByFaza(f.id).length>0 && fazaDoOdblokowania(f.id)>0;
+  });
+}
 
 var TEMAT_LICHESS = {
   1:["hangingPiece"], 2:["defensiveMove"], 3:["mateIn1"], 4:["mateIn1"],
@@ -655,6 +679,7 @@ function fazaDoOdblokowania(faza){
   return Math.max(0, Math.ceil(tasks.length*0.8) - good);
 }
 function checkFazaUnlock(faza){
+  if(fazaModulu(faza)) return;   // moduł nie przesuwa łańcucha faz
   var tasks = tasksByFaza(faza);
   if(tasks.length===0) return;
   var wszystkieRozwiazane = tasks.every(function(t){ return STATE.zadania[t.id] && STATE.zadania[t.id].rozwiazane; });
@@ -745,6 +770,7 @@ function Board(container, opts){
   this.container = container;
   this.orientation = opts.orientation || "white";
   this.onSquareTap = opts.onSquareTap || function(){};
+  this.strefa = opts.strefa || null;
   var parsed = fenToBoard(opts.fen);
   this.board = parsed.board;
   this.turn = parsed.turn;
@@ -814,9 +840,16 @@ Board.prototype.addPieceEl = function(sq, p){
   var pos = squarePercentPos(sq, this.orientation);
   el.style.left = pos.left; el.style.top = pos.top;
   el.innerHTML = pieceSvg(p);
+  if(this.strefa && this.strefa.indexOf(sq)<0) el.classList.add("przygaszona");
   this.piecesEl.appendChild(el);
   this.pieceEls[sq] = el;
   return el;
+};
+// zdejmuje przyciemnienie ze wszystkich bierek (koniec zadania)
+Board.prototype.odslon = function(){
+  var self = this;
+  Object.keys(this.pieceEls).forEach(function(sq){ self.pieceEls[sq].classList.remove("przygaszona"); });
+  this.strefa = null;
 };
 Board.prototype.clearHighlights = function(){
   var self = this;
@@ -952,7 +985,9 @@ function speak(text){
 function taskIcon(task){
   if(task.motyw==="roszada" || task.motyw==="czy-roszada") return "🏰";
   if(task.motyw==="w-przelocie") return "💨";
-  if(task.motyw==="mat-pat-szach" || task.pulapki) return "🤝";
+  if(task.motyw==="grozba-mata") return "👀";
+  if(task.motyw==="obrona-przed-matem" || task.motyw==="obrona-z-rozwojem") return "🛡️";
+  if(task.motyw==="mat-pat-szach" || (task.pulapki && task.motyw==="mat-w-1")) return "🤝";
   var t = task.polecenie.toLowerCase();
   if(t.indexOf("zamatuj")>=0) return "🏆";
   if(t.indexOf("zbij")>=0) return "🎯";
@@ -1000,7 +1035,8 @@ function openTask(taskId, session){
 
   head.innerHTML =
     '<span class="ic">'+taskIcon(task)+'</span>' +
-    '<div class="txt"><b>'+task.tytul+'</b><span>'+task.polecenie+'</span>'+odznaka+'</div>' +
+    '<div class="txt"><b>'+task.tytul+'</b><span>'+task.polecenie+'</span>'+odznaka+
+      (task.partia ? '<span class="partia">'+task.partia+'</span>' : '')+'</div>' +
     speakBtnHtml;
   scr.appendChild(head);
   var readBtn = document.getElementById("btnRead");
@@ -1063,6 +1099,7 @@ function openTask(taskId, session){
     fen: task.fen,
     orientation: task.orientacja,
     ostatniRuch: task.ostatniRuch,
+    strefa: task.strefa,
     onSquareTap: onTap
   });
 
@@ -1182,9 +1219,11 @@ function openTask(taskId, session){
   function finishGuess(correct, answer, fromSq, toSq){
     recordAttempt(task.id, usedHint);
 
+    // ocena = ruch zaliczony, ale z komentarzem (np. obrona królem) zamiast „Brawo!"
+    var ocena = correct && task.oceny && task.oceny[answer];
     if(correct){
       playCorrect();
-      flashStatus("Brawo!", "ok");
+      flashStatus(ocena ? "🤔 Zaliczone, ale…" : "Brawo!", ocena ? "meh" : "ok");
       if(task.typ==="znajdz-wszystkie"){
         var alreadyHad = !!foundSet[answer];
         foundSet[answer]=true;
@@ -1204,7 +1243,8 @@ function openTask(taskId, session){
         finalizeSolve(task.id, wrongCount===0 && !usedHint);
         setTimeout(function(){
           if(fromSq && toSq){ board.commitMove(fromSq, toSq); }
-          showExplanation(task);
+          board.odslon();   // po rozwiązaniu cała pozycja jasna
+          showExplanation(task, ocena);
         }, 800);
       }
     } else {
@@ -1222,12 +1262,12 @@ function openTask(taskId, session){
         board.unhighlight(toSq,"bad");
         statusLine.textContent = "";
         if(pulapka) locked = false;
-      }, pulapka ? 2200 : 550);
+      }, pulapka ? Math.max(2200, pulapka.length*45) : 550);
     }
   }
 }
 
-function showExplanation(task){
+function showExplanation(task, ocena){
   var overlay = document.createElement("div");
   overlay.className = "explain-overlay";
   var lastMove = task.rozwiazania[task.rozwiazania.length-1];
@@ -1242,8 +1282,9 @@ function showExplanation(task){
 
   overlay.innerHTML =
     '<div class="explain-sheet">' +
-      '<div class="big-ok">🎉</div>' +
-      '<h2>Rozwiązane!</h2>' +
+      '<div class="big-ok">'+(ocena ? '🤔' : '🎉')+'</div>' +
+      '<h2>'+(ocena ? 'Zaliczone, ale…' : 'Rozwiązane!')+'</h2>' +
+      (ocena ? '<p><b>'+ocena+'</b></p>' : '') +
       '<p>'+task.wyjasnienie+'</p>' +
       '<div class="actions">' +
         '<button class="btn btn-primary" id="btnNext">Dalej →</button>' +
@@ -1361,9 +1402,22 @@ function pickDailyQueue(){
   }
   var ids = picks.map(function(z){ return z.id; });
 
-  // +1 powtórka: najdawniej robione zadanie z wcześniejszych faz (prosty spaced repetition)
+  // moduł w toku (np. „Pułapki w debiucie"): 1 zadanie zamiast ostatniego z fazy głównej
+  modulyWToku().forEach(function(f){
+    var p = poziomDlaFazy(f.id);
+    var wModule = tasksByFaza(f.id);
+    var kandydaci = shuffle(wModule.filter(function(z){ return z.poziom===p && !rozwiazane(z.id); }))
+      .concat(shuffle(wModule.filter(function(z){ return z.poziom!==p && !rozwiazane(z.id); })))
+      .concat(shuffle(wModule.filter(function(z){ return !zaliczone(z.id); })));
+    if(kandydaci.length){
+      if(ids.length>=5) ids.pop();
+      ids.push(kandydaci[0].id);
+    }
+  });
+
+  // +1 powtórka: najdawniej robione zadanie z wcześniejszych faz i z modułów (prosty spaced repetition)
   var starsze = ZADANIA.filter(function(z){
-    return z.faza<faza && z.faza>0 && rozwiazane(z.id);
+    return z.faza>0 && rozwiazane(z.id) && ids.indexOf(z.id)<0 && (z.faza<faza || fazaModulu(z.faza));
   }).sort(function(a,b){
     return (STATE.zadania[a.id].data||"").localeCompare(STATE.zadania[b.id].data||"");
   });
@@ -1425,7 +1479,7 @@ function pickKolejnaPorcje(ile){
   ile = ile || 5;
   var faza = STATE.odblokowanaFaza;
   var poziom = poziomDlaFazy(faza);
-  var dostepne = ZADANIA.filter(function(z){ return z.faza>0 && z.faza<=faza; });
+  var dostepne = ZADANIA.filter(function(z){ return z.faza>0 && fazaDostepna(z.faza); });
   var wFazie = dostepne.filter(function(z){ return z.faza===faza; });
 
   var nowe = shuffle(wFazie.filter(function(z){ return z.poziom===poziom && !rozwiazane(z.id); }))
@@ -1512,14 +1566,22 @@ function pokazKoniecPorcji(){
 function renderZadania(){
   var scr = document.getElementById("screen-zadania");
   var html = '<h2>Zadania</h2>';
+  var ostatniModul = null;
   FAZY.forEach(function(f){
     var tasks = tasksByFaza(f.id);
     var solved = tasks.filter(function(t){ return STATE.zadania[t.id]&&STATE.zadania[t.id].rozwiazane; }).length;
-    var locked = f.id>STATE.odblokowanaFaza;
+    var locked = !fazaDostepna(f.id);
     var pct = tasks.length ? Math.round(solved/tasks.length*100) : 0;
+    if(f.modul && f.modul!==ostatniModul){
+      html += '<h3 style="margin:18px 0 8px;">'+f.modul+'</h3>';
+      ostatniModul = f.modul;
+    }
     html += '<button class="faza-tile'+(locked?' locked':'')+'" data-faza="'+f.id+'" '+(locked||tasks.length===0?'disabled':'')+' style="border:none;">';
     html += '<span class="num">'+f.id+'</span>';
     html += '<div class="info"><b>'+f.ikona+' '+f.nazwa+'</b><span>'+(tasks.length===0?'wkrótce nowe zadania':(solved+' / '+tasks.length+' rozwiązane'))+' · '+f.lekcja+'</span>';
+    if(f.modul && locked){
+      html += '<span style="display:block;">Otworzy się po fazie '+f.odblokujPo+' ('+fazaInfo(f.odblokujPo).nazwa+')</span>';
+    }
     if(f.id===STATE.odblokowanaFaza && f.id<OSTATNIA_FAZA && tasks.length>0 && fazaDoOdblokowania(f.id)>0){
       html += '<span style="display:block;">Do następnej fazy: jeszcze '+fazaDoOdblokowania(f.id)+' zadań bez błędu</span>';
     }

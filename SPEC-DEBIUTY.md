@@ -1,6 +1,6 @@
 # Spec: moduł „Debiut" — nauka otwarć
 
-Status: **plan zatwierdzony, plan ćwiczeń uzupełniony 01.12.2026**, nic jeszcze nie zaimplementowane. Decyzje — §9. Co sprawdzone, a co jest domysłem — §10.
+Status: **plan zatwierdzony, plan ćwiczeń uzupełniony 01.12.2026**; **blok B zaimplementowany** (faza 10, 48 zadań, `tools/generuj-debiut.js`, 12.2026). Decyzje — §9. Co sprawdzone, a co jest domysłem — §10.
 
 **Legenda statusów** (używana w całym dokumencie):
 

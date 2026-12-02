@@ -68,6 +68,17 @@ Funkcja `ZADANIA_PAKIET` jest zdefiniowana w `index.html` **przed** wczytaniem p
 | `ostatniRuch` | podświetla ostatni ruch przeciwnika (np. skok piona przed biciem w przelocie); musi zgadzać się z polem przelotu w FEN | `"d7d5"` |
 | `pulapki` | zły ruch z własnym komunikatem zamiast „Spróbuj jeszcze raz"; dziś tylko ruchy dające pata | `{"e4f3":"To pat — remis! 🤝 ..."}` |
 
+### Pola dodatkowe (moduł „Debiut ♞", faza 10)
+
+| Pole | Do czego | Przykład |
+|---|---|---|
+| `oceny` | ruch **zaliczony**, ale zamiast „Brawo!" dziecko dostaje komentarz (np. obrona królem albo obrona, która oddaje bierkę); nie zwiększa licznika błędów | `{"e8e7":"Bronisz, ale król wyszedł na środek…"}` |
+| `pulapki` | poza zadaniami na mata (gdzie to ruchy dające pata) — dowolny legalny zły ruch z własnym komunikatem, np. obrona, która nie jest „z tempem" | `{"d8e7":"To broni, ale szukamy obrony, która…"}` |
+| `strefa` | pola z bierkami, które dziecko ma widzieć; pozostałe bierki są przyciemnione. Bierka, którą trzeba ruszyć, musi być w strefie (walidator pilnuje) | `["c4","e8","f7","h5"]` |
+| `partia` | ruchy, które doprowadziły do pozycji; pokazywane małym drukiem pod poleceniem | `"1.e4 e5 2.Gc4 Sc6 3.Hh5"` |
+
+Fazy modułu nie siedzą w łańcuchu 1→8. W `FAZY` mają pole `modul` i własny próg `odblokujPo` (np. faza 10 otwiera się po zaliczeniu fazy 4). Porcja dnia dobiera wtedy 1 zadanie z modułu, dopóki moduł nie jest zaliczony.
+
 Roszadę zapisuje się ruchem króla (`e1g1`, `e1c1`). Aplikacja przyjmuje też „król, potem wieża" (`e1h1`) i sama zamienia to na roszadę — ale tylko w pozycjach z prawem do roszady w FEN.
 
 ### Poziomy trudności
@@ -101,7 +112,7 @@ Walidator dla każdego zadania liczy prawdziwą odpowiedź (chess.js) i krzyczy,
 ✗ g3b-02 (wiszaca-bierka): BLEDNE rozwiazania (silnik ich nie potwierdza): d1d5
 ```
 
-Walidator ostrzega też, gdy na planszy jest więcej niż 7 bierek — badania nad nauczaniem 6-latków (zeszyty „Stepping stones" metody Stappenmethode) mówią wprost, że przy zatłoczonej planszy dziecko przestaje widzieć motyw.
+Walidator ostrzega też, gdy na planszy jest więcej niż 7 bierek (z polem `strefa`: gdy w strefie jest więcej niż 9) — badania nad nauczaniem 6-latków (zeszyty „Stepping stones" metody Stappenmethode) mówią wprost, że przy zatłoczonej planszy dziecko przestaje widzieć motyw.
 
 ### Motywy rozpoznawane przez walidator
 
@@ -116,6 +127,9 @@ Walidator ostrzega też, gdy na planszy jest więcej niż 7 bierek — badania n
 | `w-przelocie` | wszystkie legalne bicia w przelocie |
 | `czy-roszada` | `tak` / `nie` — czy strona na ruchu może zrobić roszadę |
 | `mat-pat-szach` | `mat` / `pat` / `szach` / `nic` — stan pozycji dla strony na ruchu |
+| `grozba-mata` | pola, na których przeciwnik dałby mata, gdyby to on był na ruchu (`wskaz-pole`) |
+| `obrona-przed-matem` | wszystkie ruchy, po których przeciwnik nie ma mata w 1. Słabe obrony muszą mieć komentarz w `oceny`: król wychodzi; przeciwnik i tak daje mata w 2 albo wygrywa figurę (krótkie liczenie: bicie/szach — odpowiedź — bicie/szach — bicia do końca); pion zasłania przekątną gońca i ginie (d5); hetman wychodzi za daleko. Pozycja, w której liczenie widzi tylko stratę piona bez zasłony (np. d4 z kontrgrą), to błąd — wybierz inną |
+| `obrona-z-rozwojem` | dobre obrony, które są ruchem piona/skoczka/gońca atakującym hetmana albo ruchem skoczka/gońca poza linie a i h (SPEC-DEBIUTY §4 B3) |
 
 Motyw spoza tej listy = walidator sprawdzi tylko, czy ruchy są legalne, i powie o tym wprost. Nowy motyw dopisujesz w `tools/waliduj.js` w tablicy `SILNIK`.
 
